@@ -1,0 +1,118 @@
+# Aggregated single-process deployment for deepseek-ai/DeepSeek-V4-Flash.
+# 4 GPUs on a single node using data parallelism + expert parallelism.
+#
+# Flags mirror the aggregated command published at
+# https://recipes.vllm.ai/deepseek-ai/DeepSeek-V4-Flash with a few operational
+# extras that don't affect correctness (--served-model-name, --port,
+# --gpu-memory-utilization, --disable-uvicorn-access-log). 
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vllm-deepseek-v4-flash
+  labels:
+    app: vllm-deepseek-v4-flash
+    role: server
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: vllm-deepseek-v4-flash
+      role: server
+  template:
+    metadata:
+      labels:
+        app: vllm-deepseek-v4-flash
+        role: server
+    spec:
+      containers:
+        - name: vllm
+          image: vllm/vllm-openai:deepseekv4-cu130
+          securityContext:
+            privileged: true
+          command: ["/bin/bash", "-c"]
+          args:
+            - |
+              set -e
+              vllm serve deepseek-ai/DeepSeek-V4-Flash \
+                --served-model-name deepseek-ai/DeepSeek-V4-Flash \
+                --trust-remote-code \
+                --kv-cache-dtype fp8 \
+                --block-size 256 \
+                --port 8000 \
+                --data-parallel-size 4 \
+                --enable-expert-parallel \
+                --tokenizer-mode deepseek_v4 \
+                --reasoning-parser deepseek_v4 \
+                --tool-call-parser deepseek_v4 \
+                --enable-auto-tool-choice \
+                --max-model-len auto \
+                --compilation-config '{"cudagraph_mode":"FULL_AND_PIECEWISE","custom_ops":["all"]}' \
+                --no-disable-hybrid-kv-cache-manager \
+                --disable-uvicorn-access-log \
+                --gpu-memory-utilization 0.90
+          ports:
+            - containerPort: 8000
+              name: http
+          env:
+            - name: HF_HOME
+              value: /model-cache
+            - name: HF_HUB_OFFLINE
+              value: "1"
+            - name: TILELANG_CLEANUP_TEMP_FILES
+              value: "1"
+            - name: VLLM_DISABLE_COMPILE_CACHE
+              value: "1"
+            - name: VLLM_ENGINE_READY_TIMEOUT_S
+              value: "3600"
+            - name: VLLM_RPC_TIMEOUT
+              value: "600000"
+            - name: VLLM_LOG_STATS_INTERVAL
+              value: "1"
+          volumeMounts:
+            - name: model-cache
+              mountPath: /model-cache
+            - name: dshm
+              mountPath: /dev/shm
+          resources:
+            limits:
+              nvidia.com/gpu: "4"
+            requests:
+              nvidia.com/gpu: "4"
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            periodSeconds: 10
+            timeoutSeconds: 10
+            failureThreshold: 360
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            periodSeconds: 10
+            timeoutSeconds: 5
+      volumes:
+        - name: model-cache
+          persistentVolumeClaim:
+            claimName: pvc-600g
+        - name: dshm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 64Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vllm-deepseek-v4-flash
+spec:
+  selector:
+    app: vllm-deepseek-v4-flash
+    role: server
+  ports:
+    - port: 8000
+      targetPort: 8000
+      protocol: TCP
+  type: ClusterIP
