@@ -11,7 +11,7 @@
 #   kubectl port-forward -n <namespace> pod/<pod> 8000:8000
 #
 # Override BASE_URL or MODEL via env vars if needed:
-#   BASE_URL=http://127.0.0.1:18000 ./script.sh
+#   BASE_URL=http://127.0.0.1:8000 ./script.sh
 
 set -uo pipefail   # note: no -e so one failing test doesn't skip the rest
 

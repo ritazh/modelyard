@@ -35,7 +35,7 @@ kubectl port-forward -n <namespace> pod/<pod-name> 8000:8000
 ./script.sh
 
 # Override if your forward is on a different port:
-BASE_URL=http://127.0.0.1:18000 ./script.sh
+BASE_URL=http://127.0.0.1:8000 ./script.sh
 ```
 
 ## Test results
